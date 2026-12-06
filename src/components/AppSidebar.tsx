@@ -1,11 +1,12 @@
 import { NavLink, useLocation } from "react-router-dom";
 import { motion } from "framer-motion";
 import { springy, snappy } from "@/lib/motion";
-import { MessageCircle, Video, Phone, Settings, User, CircleDot, Bot, CalendarDays, Globe2, Users2, Newspaper } from "lucide-react";
+import { MessageCircle, Video, Phone, Settings, User, CircleDot, Bot, CalendarDays, Globe2, Users2, Newspaper, Mail } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useElementStyle } from "@/hooks/useElementStyle";
 import { useT } from "@/contexts/LanguageContext";
 import { useNewsUnread } from "@/hooks/useNews";
+import { useUmailUnread } from "@/hooks/useUmail";
 
 const navItems = [
   { icon: MessageCircle, labelKey: "nav.chats" as const, path: "/", el: "nav.chats" },
@@ -16,6 +17,7 @@ const navItems = [
   { icon: Video, labelKey: "nav.video" as const, path: "/video", el: "nav.calls" },
   { icon: Bot, labelKey: "nav.aiChat" as const, path: "/ai", el: "nav.ai" },
   { icon: CalendarDays, labelKey: "nav.calendar" as const, path: "/calendar", el: "nav.calendar" },
+  { icon: Mail, labelKey: "nav.umail" as const, path: "/umail", el: "nav.umail" },
   { icon: Newspaper, labelKey: "nav.news" as const, path: "/news", el: "nav.news" },
   { icon: Settings, labelKey: "nav.settings" as const, path: "/settings", el: "nav.settings" },
   { icon: User, labelKey: "nav.account" as const, path: "/account", el: "nav.account" },
@@ -66,6 +68,7 @@ export function AppSidebar() {
   const logo = useElementStyle("nav.logo");
   const LogoIcon = logo.Icon ?? MessageCircle;
   const newsUnread = useNewsUnread();
+  const mailUnread = useUmailUnread();
 
   return (
     <motion.aside
@@ -88,7 +91,7 @@ export function AppSidebar() {
 
       <nav className="flex-1 flex flex-col items-center gap-1">
         {navItems.map((item) => (
-          <SidebarItem key={item.path} item={item} isActive={location.pathname === item.path} dot={item.path === "/news" && newsUnread} />
+          <SidebarItem key={item.path} item={item} isActive={location.pathname === item.path} dot={(item.path === "/news" && newsUnread) || (item.path === "/umail" && mailUnread)} />
         ))}
       </nav>
 

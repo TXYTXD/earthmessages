@@ -1,10 +1,11 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { CircleDot, Globe2, CalendarDays, Palette, Settings, User, Video, Newspaper } from "lucide-react";
+import { CircleDot, Globe2, CalendarDays, Palette, Settings, User, Video, Newspaper, Mail } from "lucide-react";
 import { useT } from "@/contexts/LanguageContext";
 import { useElementStyle } from "@/hooks/useElementStyle";
 import { useNewsUnread } from "@/hooks/useNews";
+import { useUmailUnread } from "@/hooks/useUmail";
 import { backdrop, sheetUp, springy, stagger, riseIn, tapSoft } from "@/lib/motion";
 
 // Everything that used to be crammed into the bottom bar. Eight tabs sharing
@@ -12,6 +13,7 @@ import { backdrop, sheetUp, springy, stagger, riseIn, tapSoft } from "@/lib/moti
 // label; here each has room for its name and a line saying what it does.
 const ITEMS = [
   { icon: Video, path: "/meetings", el: "nav.calls", labelKey: "nav.meetings" as const, hintKey: "meet.newHint" as const },
+  { icon: Mail, path: "/umail", el: "nav.umail", labelKey: "nav.umail" as const, hintKey: "umail.hint" as const },
   { icon: Newspaper, path: "/news", el: "nav.news", labelKey: "nav.news" as const, hintKey: "news.subtitle" as const },
   { icon: CircleDot, path: "/stories", el: "nav.stories", labelKey: "nav.stories" as const, hintKey: "more.storiesHint" as const },
   { icon: Globe2, path: "/communities", el: "nav.communities", labelKey: "nav.communities" as const, hintKey: "more.communitiesHint" as const },
@@ -51,6 +53,7 @@ export function MoreSheet({ open, onClose }: { open: boolean; onClose: () => voi
   const navigate = useNavigate();
   const t = useT();
   const newsUnread = useNewsUnread();
+  const mailUnread = useUmailUnread();
 
   // A sheet that stays open while the page behind it scrolls feels broken.
   useEffect(() => {
@@ -106,7 +109,7 @@ export function MoreSheet({ open, onClose }: { open: boolean; onClose: () => voi
               className="flex flex-col gap-2"
             >
               {ITEMS.map((item) => (
-                <MoreRow key={item.path} item={item} onGo={go} dot={item.path === "/news" && newsUnread} />
+                <MoreRow key={item.path} item={item} onGo={go} dot={(item.path === "/news" && newsUnread) || (item.path === "/umail" && mailUnread)} />
               ))}
             </motion.div>
           </motion.div>

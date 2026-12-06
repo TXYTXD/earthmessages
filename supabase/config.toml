@@ -22,3 +22,9 @@ verify_jwt = false
 
 [functions.theme-ai]
 verify_jwt = false
+
+[functions.umail-send]
+verify_jwt = false
+
+[functions.umail-inbound]
+verify_jwt = false

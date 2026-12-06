@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { toast } from "@/hooks/use-toast";
+import { UPDATES } from "@/content/updates";
 
 export type NewsCategory = "update" | "fun" | "tip" | "safety";
 export const NEWS_CATEGORIES: NewsCategory[] = ["update", "fun", "tip", "safety"];
@@ -10,37 +10,22 @@ export const NEWS_CATEGORIES: NewsCategory[] = ["update", "fun", "tip", "safety"
 export const NEWS_REACTIONS = ["👍", "❤️", "😂", "🎉", "😮"] as const;
 export type NewsReaction = (typeof NEWS_REACTIONS)[number];
 
-/** Covers a publisher can pick from. Big, cheerful, and nothing a parent would mind. */
-export const NEWS_EMOJIS = [
-  "📣", "🎉", "💡", "🛡️", "🚀", "✨", "🎨", "🎮", "🎵", "📸",
-  "🌟", "🐣", "🦄", "🍕", "⚽", "🧩", "📚", "🎁", "🌈", "🤖",
-];
-
 export interface NewsPost {
+  /** "update:<key>" for posts from the update log, the row id otherwise */
   id: string;
   title: string;
   content: string;
   category: NewsCategory;
   emoji: string;
-  author_id: string | null;
   kids_ok: boolean;
   created_at: string;
-  updated_at: string;
   /** How many of each reaction, and which ones are mine */
   reactions: Record<string, number>;
   mine: Set<string>;
-  author_name: string | null;
-}
-
-export interface NewsDraft {
-  title: string;
-  content: string;
-  category: NewsCategory;
-  emoji: string;
-  kids_ok: boolean;
 }
 
 const LAST_SEEN_KEY = "ums-news-last-seen";
+const UPDATE_PREFIX = "update:";
 
 /** When this person last opened the News page (0 if never). */
 export function readNewsLastSeen(): number {
@@ -61,85 +46,87 @@ export function markNewsSeen() {
   }
 }
 
+// An update's date is a day; show it at midday so no time zone moves it.
+const updateTime = (date: string) => new Date(`${date}T12:00:00`).toISOString();
+
+/** The update log, shaped like database posts. */
+function updatePosts(): NewsPost[] {
+  return UPDATES.map((u) => ({
+    id: UPDATE_PREFIX + u.key,
+    title: u.title,
+    content: u.content,
+    category: u.category,
+    emoji: u.emoji,
+    kids_ok: u.kids_ok,
+    created_at: updateTime(u.date),
+    reactions: {},
+    mine: new Set<string>(),
+  }));
+}
+
+/** When the newest post went out, without asking the server. */
+export function newestUpdateTime(): number {
+  return Math.max(0, ...UPDATES.map((u) => new Date(updateTime(u.date)).getTime()));
+}
+
+type ReactionRow = { post_id: string | null; post_key?: string | null; user_id: string; emoji: string };
+
 export function useNews() {
   const { user } = useAuth();
-  const [posts, setPosts] = useState<NewsPost[]>([]);
+  const [posts, setPosts] = useState<NewsPost[]>(updatePosts);
   const [loading, setLoading] = useState(true);
-  const [canPublish, setCanPublish] = useState(false);
 
   const refetch = useCallback(async () => {
-    const [{ data: rows, error }, { data: reacts }] = await Promise.all([
-      supabase.from("news_posts").select("*").order("created_at", { ascending: false }).limit(100),
-      supabase.from("news_reactions").select("post_id, user_id, emoji"),
-    ]);
-    if (error) {
-      console.error("[News] could not load:", error);
-      setLoading(false);
-      return;
-    }
+    const { data: rows, error } = await supabase
+      .from("news_posts")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(100);
+    if (error) console.error("[News] could not load older posts:", error);
 
-    const authorIds = [...new Set((rows ?? []).map((r) => r.author_id).filter(Boolean))] as string[];
-    const names = new Map<string, string>();
-    if (authorIds.length) {
-      const { data: profiles } = await supabase
-        .from("profiles")
-        .select("user_id, display_name")
-        .in("user_id", authorIds);
-      for (const p of profiles ?? []) names.set(p.user_id, p.display_name || "");
+    // Reactions on update-log posts are stored by key. A database that has
+    // not had that column added yet still gives the reactions it has.
+    let reacts: ReactionRow[] = [];
+    const withKey = await (supabase.from("news_reactions") as any).select("post_id, post_key, user_id, emoji");
+    if (!withKey.error) reacts = withKey.data ?? [];
+    else {
+      const plain = await supabase.from("news_reactions").select("post_id, user_id, emoji");
+      reacts = (plain.data as ReactionRow[] | null) ?? [];
     }
 
     const byPost = new Map<string, { counts: Record<string, number>; mine: Set<string> }>();
-    for (const r of reacts ?? []) {
-      const slot = byPost.get(r.post_id) ?? { counts: {}, mine: new Set<string>() };
+    for (const r of reacts) {
+      const id = r.post_key ? UPDATE_PREFIX + r.post_key : r.post_id;
+      if (!id) continue;
+      const slot = byPost.get(id) ?? { counts: {}, mine: new Set<string>() };
       slot.counts[r.emoji] = (slot.counts[r.emoji] ?? 0) + 1;
       if (r.user_id === user?.id) slot.mine.add(r.emoji);
-      byPost.set(r.post_id, slot);
+      byPost.set(id, slot);
     }
 
-    setPosts(
-      (rows ?? []).map((r) => ({
-        id: r.id,
-        title: r.title,
-        content: r.content,
-        category: (NEWS_CATEGORIES.includes(r.category as NewsCategory) ? r.category : "update") as NewsCategory,
-        emoji: r.emoji || "📣",
-        author_id: r.author_id ?? null,
-        // Older rows, or a database the migration has not reached yet, have
-        // none of the new columns. They are grown-up-and-kid friendly updates.
-        kids_ok: r.kids_ok ?? true,
-        created_at: r.created_at,
-        updated_at: r.updated_at ?? r.created_at,
-        reactions: byPost.get(r.id)?.counts ?? {},
-        mine: byPost.get(r.id)?.mine ?? new Set(),
-        author_name: r.author_id ? (names.get(r.author_id) ?? null) : null,
-      }))
-    );
+    const older: NewsPost[] = (rows ?? []).map((r) => ({
+      id: r.id,
+      title: r.title,
+      content: r.content,
+      category: (NEWS_CATEGORIES.includes(r.category as NewsCategory) ? r.category : "update") as NewsCategory,
+      emoji: r.emoji || "📣",
+      kids_ok: r.kids_ok ?? true,
+      created_at: r.created_at,
+      reactions: {},
+      mine: new Set<string>(),
+    }));
+
+    const all = [...updatePosts(), ...older]
+      .map((p) => ({ ...p, reactions: byPost.get(p.id)?.counts ?? {}, mine: byPost.get(p.id)?.mine ?? new Set<string>() }))
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+    setPosts(all);
     setLoading(false);
   }, [user?.id]);
 
   useEffect(() => {
     void refetch();
   }, [refetch]);
-
-  // Only verified accounts see the "Write news" button at all.
-  useEffect(() => {
-    if (!user) {
-      setCanPublish(false);
-      return;
-    }
-    let cancelled = false;
-    void (async () => {
-      const { data } = await supabase
-        .from("profiles")
-        .select("is_verified")
-        .eq("user_id", user.id)
-        .maybeSingle();
-      if (!cancelled) setCanPublish(!!data?.is_verified);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [user]);
 
   /** Posts newer than the last visit, for a dot on the menu. */
   const unseenCount = useMemo(() => {
@@ -170,9 +157,13 @@ export function useNews() {
         })
       );
 
+      // Update-log posts are reacted to by key; older posts by row id.
+      const isUpdate = postId.startsWith(UPDATE_PREFIX);
+      const [column, value] = isUpdate ? ["post_key", postId.slice(UPDATE_PREFIX.length)] : ["post_id", postId];
+      const table = supabase.from("news_reactions") as any;
       const { error } = had
-        ? await supabase.from("news_reactions").delete().eq("post_id", postId).eq("user_id", user.id).eq("emoji", emoji)
-        : await supabase.from("news_reactions").insert({ post_id: postId, user_id: user.id, emoji });
+        ? await table.delete().eq(column, value).eq("user_id", user.id).eq("emoji", emoji)
+        : await table.insert({ [column]: value, user_id: user.id, emoji });
       if (error) {
         console.error("[News] reaction failed:", error);
         void refetch();
@@ -182,64 +173,7 @@ export function useNews() {
     [user, posts, refetch]
   );
 
-  const publish = useCallback(
-    async (draft: NewsDraft): Promise<boolean> => {
-      if (!user) return false;
-      const { error } = await supabase.from("news_posts").insert({
-        title: draft.title.trim(),
-        content: draft.content.trim(),
-        category: draft.category,
-        emoji: draft.emoji,
-        kids_ok: draft.kids_ok,
-        author_id: user.id,
-      });
-      if (error) {
-        toast({ title: "Could not publish", description: error.message, variant: "destructive" });
-        return false;
-      }
-      await refetch();
-      return true;
-    },
-    [user, refetch]
-  );
-
-  const update = useCallback(
-    async (id: string, draft: NewsDraft): Promise<boolean> => {
-      const { error } = await supabase
-        .from("news_posts")
-        .update({
-          title: draft.title.trim(),
-          content: draft.content.trim(),
-          category: draft.category,
-          emoji: draft.emoji,
-          kids_ok: draft.kids_ok,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", id);
-      if (error) {
-        toast({ title: "Could not save", description: error.message, variant: "destructive" });
-        return false;
-      }
-      await refetch();
-      return true;
-    },
-    [refetch]
-  );
-
-  const remove = useCallback(
-    async (id: string): Promise<boolean> => {
-      const { error } = await supabase.from("news_posts").delete().eq("id", id);
-      if (error) {
-        toast({ title: "Could not delete", description: error.message, variant: "destructive" });
-        return false;
-      }
-      setPosts((prev) => prev.filter((p) => p.id !== id));
-      return true;
-    },
-    []
-  );
-
-  return { posts, loading, canPublish, unseenCount, refetch, toggleReaction, publish, update, remove };
+  return { posts, loading, unseenCount, refetch, toggleReaction };
 }
 
 /**
@@ -247,8 +181,9 @@ export function useNews() {
  * sit in the menu without pulling the whole page's data.
  */
 export function useNewsUnread(): boolean {
-  const [unread, setUnread] = useState(false);
+  const [unread, setUnread] = useState(() => newestUpdateTime() > readNewsLastSeen());
   useEffect(() => {
+    if (unread) return;
     let cancelled = false;
     void (async () => {
       const { data } = await supabase
@@ -263,6 +198,6 @@ export function useNewsUnread(): boolean {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [unread]);
   return unread;
 }
