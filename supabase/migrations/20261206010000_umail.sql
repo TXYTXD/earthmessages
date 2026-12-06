@@ -5,8 +5,10 @@
 -- ever touch your own copy. Nobody inserts rows directly; sending goes
 -- through umail_send(), which delivers to UMS addresses on the spot and
 -- leaves outside addresses for the umail-send edge function.
+--
+-- Safe to run more than once.
 
-CREATE TABLE public.umail_addresses (
+CREATE TABLE IF NOT EXISTS public.umail_addresses (
   user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   local_part text NOT NULL UNIQUE CHECK (local_part ~ '^[a-z0-9]([a-z0-9._-]{1,28})[a-z0-9]$'),
   created_at timestamptz NOT NULL DEFAULT now()
@@ -15,10 +17,11 @@ CREATE TABLE public.umail_addresses (
 ALTER TABLE public.umail_addresses ENABLE ROW LEVEL SECURITY;
 
 -- Addresses are meant to be shared, like a username.
+DROP POLICY IF EXISTS "Anyone signed in can look up addresses" ON public.umail_addresses;
 CREATE POLICY "Anyone signed in can look up addresses" ON public.umail_addresses
   FOR SELECT TO authenticated USING (true);
 
-CREATE TABLE public.umail_messages (
+CREATE TABLE IF NOT EXISTS public.umail_messages (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   folder text NOT NULL CHECK (folder IN ('inbox', 'sent')),
@@ -35,14 +38,17 @@ CREATE TABLE public.umail_messages (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE INDEX umail_messages_owner_idx ON public.umail_messages (owner_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS umail_messages_owner_idx ON public.umail_messages (owner_id, created_at DESC);
 
 ALTER TABLE public.umail_messages ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Read your own mail" ON public.umail_messages;
 CREATE POLICY "Read your own mail" ON public.umail_messages
   FOR SELECT USING (auth.uid() = owner_id);
+DROP POLICY IF EXISTS "Change your own mail" ON public.umail_messages;
 CREATE POLICY "Change your own mail" ON public.umail_messages
   FOR UPDATE USING (auth.uid() = owner_id) WITH CHECK (auth.uid() = owner_id);
+DROP POLICY IF EXISTS "Delete your own mail" ON public.umail_messages;
 CREATE POLICY "Delete your own mail" ON public.umail_messages
   FOR DELETE USING (auth.uid() = owner_id);
 
@@ -183,4 +189,7 @@ GRANT EXECUTE ON FUNCTION public.umail_claim_address(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.umail_send(text[], text, text) TO authenticated;
 
 -- New mail shows up without a refresh
-ALTER PUBLICATION supabase_realtime ADD TABLE public.umail_messages;
+DO $$ BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.umail_messages;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
