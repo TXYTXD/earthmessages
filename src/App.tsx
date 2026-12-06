@@ -14,6 +14,7 @@ import { useAppUpdate } from "@/hooks/useAppUpdate";
 import { AndroidUpdateGate } from "@/components/AndroidUpdateGate";
 import MeetingsPage from "@/pages/MeetingsPage";
 import MeetingRoomPage from "@/pages/MeetingRoomPage";
+import UmailPage from "@/pages/UmailPage";
 import { AmbientHalos } from "@/components/AmbientHalos";
 import { usePin } from "@/hooks/usePin";
 import { AppSidebar } from "@/components/AppSidebar";
@@ -89,6 +90,7 @@ function ProtectedLayout() {
             <Route path="/video" element={<VideoCallPage />} />
             <Route path="/calls" element={<CallsPage />} />
             <Route path="/meetings" element={<MeetingsPage />} />
+            <Route path="/umail" element={<UmailPage />} />
             <Route path="/meet/:code" element={<MeetingRoomPage />} />
             <Route path="/ai" element={<AIChatPage />} />
             <Route path="/communities" element={<CommunitiesPage />} />

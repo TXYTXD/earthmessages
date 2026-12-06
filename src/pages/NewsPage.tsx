@@ -1,20 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, Newspaper, Loader2, PenLine, Pencil, Trash2, Volume2, Square } from "lucide-react";
+import { ArrowLeft, Newspaper, Loader2, Volume2, Square } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { toast } from "@/hooks/use-toast";
 import { Switch } from "@/components/ui/switch";
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import {
   useNews, markNewsSeen, readNewsLastSeen, NEWS_CATEGORIES, NEWS_REACTIONS,
   type NewsCategory, type NewsPost, type NewsReaction,
 } from "@/hooks/useNews";
-import { NewsEditorDialog } from "@/components/news/NewsEditorDialog";
 import { categoryStyle } from "@/components/news/categoryStyle";
 import { riseIn, stagger, springy, snappy } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -65,15 +60,12 @@ function Chip({ on, onClick, children, className }: {
   );
 }
 
-function PostCard({ post, isNew, mine, speaking, onReact, onSpeak, onEdit, onDelete }: {
+function PostCard({ post, isNew, speaking, onReact, onSpeak }: {
   post: NewsPost;
   isNew: boolean;
-  mine: boolean;
   speaking: boolean;
   onReact: (emoji: NewsReaction) => void;
   onSpeak: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
 }) {
   const { t } = useLanguage();
   const s = categoryStyle(post.category);
@@ -123,9 +115,6 @@ function PostCard({ post, isNew, mine, speaking, onReact, onSpeak, onEdit, onDel
         {post.content}
       </p>
 
-      {post.author_name && (
-        <p className="text-[12px] text-muted-foreground mt-2">{t("news.by", { name: post.author_name })}</p>
-      )}
 
       <div className="flex items-center gap-1.5 mt-3.5 flex-wrap">
         {NEWS_REACTIONS.map((e) => {
@@ -183,28 +172,6 @@ function PostCard({ post, isNew, mine, speaking, onReact, onSpeak, onEdit, onDel
           <span className="hidden xs:inline">{speaking ? t("news.stopReading") : t("news.readAloud")}</span>
         </motion.button>
 
-        {mine && (
-          <>
-            <button
-              type="button"
-              onClick={onEdit}
-              aria-label={t("news.edit")}
-              title={t("news.edit")}
-              className="w-10 h-10 rounded-full press flex items-center justify-center text-muted-foreground"
-            >
-              <Pencil className="w-[18px] h-[18px]" />
-            </button>
-            <button
-              type="button"
-              onClick={onDelete}
-              aria-label={t("news.delete")}
-              title={t("news.delete")}
-              className="w-10 h-10 rounded-full press flex items-center justify-center text-destructive"
-            >
-              <Trash2 className="w-[18px] h-[18px]" />
-            </button>
-          </>
-        )}
       </div>
     </motion.article>
   );
@@ -214,13 +181,10 @@ export default function NewsPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { t, language } = useLanguage();
-  const { posts, loading, canPublish, toggleReaction, publish, update, remove } = useNews();
+  const { posts, loading, toggleReaction } = useNews();
 
   const [kidMode, setKidMode] = useState(loadKidMode);
   const [filter, setFilter] = useState<NewsCategory | "all">("all");
-  const [editing, setEditing] = useState<NewsPost | null>(null);
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [toDelete, setToDelete] = useState<NewsPost | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
 
   // Remember when this person last looked, THEN mark now as seen: the
@@ -271,14 +235,6 @@ export default function NewsPage() {
     if (r === "signin") toast({ title: t("news.signInToReact") });
   }, [toggleReaction, t]);
 
-  const openWrite = () => { setEditing(null); setEditorOpen(true); };
-  const openEdit = (p: NewsPost) => { setEditing(p); setEditorOpen(true); };
-
-  const confirmDelete = async () => {
-    if (!toDelete) return;
-    await remove(toDelete.id);
-    setToDelete(null);
-  };
 
   return (
     <div className="min-h-[100dvh] bg-background overflow-x-clip">
@@ -316,20 +272,6 @@ export default function NewsPage() {
               <Switch checked={kidMode} onCheckedChange={setKidMode} aria-label={t("news.kidMode")} className="flex-shrink-0 tap-pad" />
             </label>
 
-            {canPublish && (
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.9 }}
-                transition={snappy}
-                onClick={openWrite}
-                aria-label={t("news.write")}
-                title={t("news.write")}
-                className="h-10 px-3 sm:px-4 rounded-full bg-primary text-primary-foreground flex items-center gap-1.5 font-semibold text-[14px] flex-shrink-0"
-              >
-                <PenLine className="w-[18px] h-[18px]" />
-                <span className="hidden sm:inline">{t("news.write")}</span>
-              </motion.button>
-            )}
           </div>
 
           {/* Kinds */}
@@ -377,12 +319,9 @@ export default function NewsPage() {
                   key={post.id}
                   post={post}
                   isNew={new Date(post.created_at).getTime() > lastSeen.current}
-                  mine={!!user && post.author_id === user.id && canPublish}
                   speaking={speakingId === post.id}
                   onReact={(e) => void react(post.id, e)}
                   onSpeak={() => speak(post)}
-                  onEdit={() => openEdit(post)}
-                  onDelete={() => setToDelete(post)}
                 />
               ))}
             </AnimatePresence>
@@ -390,34 +329,6 @@ export default function NewsPage() {
         )}
       </div>
 
-      <NewsEditorDialog
-        open={editorOpen}
-        onOpenChange={setEditorOpen}
-        post={editing}
-        onSubmit={async (draft) => {
-          const ok = editing ? await update(editing.id, draft) : await publish(draft);
-          if (ok && !editing) toast({ title: t("news.published") });
-          return ok;
-        }}
-      />
-
-      <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}>
-        <AlertDialogContent className="rounded-[26px] w-[calc(100%-1.5rem)]">
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("news.delete")}</AlertDialogTitle>
-            <AlertDialogDescription className="break-words">
-              {t("news.deleteConfirm")}
-              {toDelete ? ` “${toDelete.title}”` : ""}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-full">{t("common.cancel")}</AlertDialogCancel>
-            <AlertDialogAction className="rounded-full bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => void confirmDelete()}>
-              {t("news.delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }
